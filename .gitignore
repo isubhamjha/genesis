@@ -1,0 +1,29 @@
+# Secrets
+.env
+.env.local
+*.pem
+*.key
+
+# Laravel/PHP build artifacts (services build vendor inside Docker)
+**/vendor/
+**/node_modules/
+**/storage/logs/*.log
+**/storage/framework/cache/*
+**/storage/framework/sessions/*
+**/storage/framework/views/*
+!**/storage/framework/cache/.gitkeep
+!**/storage/framework/sessions/.gitkeep
+!**/storage/framework/views/.gitkeep
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store
+*.swp
+*~
+
+# Docker volumes (managed by docker, not source)
+data/
+
+# editor lock files
+.~lock.*#

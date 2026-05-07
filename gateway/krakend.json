@@ -1,0 +1,173 @@
+{
+  "$schema": "https://www.krakend.io/schema/v2.7/krakend.json",
+  "version": 3,
+  "name": "genesis-gateway",
+  "port": 8080,
+  "timeout": "5s",
+  "extra_config": {
+    "router": { "return_error_msg": true },
+    "security/cors": {
+      "allow_origins": ["*"],
+      "allow_methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+      "allow_headers": ["Origin", "Authorization", "Content-Type", "Accept"],
+      "expose_headers": ["Content-Length"],
+      "max_age": "12h"
+    }
+  },
+  "endpoints": [
+    {
+      "endpoint": "/api/auth/register",
+      "method": "POST",
+      "output_encoding": "no-op",
+      "backend": [
+        { "url_pattern": "/auth/register", "host": ["http://user-service:8000"], "encoding": "no-op" }
+      ]
+    },
+    {
+      "endpoint": "/api/auth/login",
+      "method": "POST",
+      "output_encoding": "no-op",
+      "backend": [
+        { "url_pattern": "/auth/login", "host": ["http://user-service:8000"], "encoding": "no-op" }
+      ]
+    },
+    {
+      "endpoint": "/api/me",
+      "method": "GET",
+      "output_encoding": "no-op",
+      "input_headers": ["Authorization"],
+      "backend": [
+        { "url_pattern": "/me", "host": ["http://user-service:8000"], "encoding": "no-op" }
+      ]
+    },
+
+    {
+      "endpoint": "/api/amcs",
+      "method": "GET",
+      "output_encoding": "no-op",
+      "input_query_strings": ["ids"],
+      "backend": [
+        { "url_pattern": "/amcs", "host": ["http://amc-service:8000"], "encoding": "no-op" }
+      ]
+    },
+    {
+      "endpoint": "/api/amcs/{id}",
+      "method": "GET",
+      "output_encoding": "no-op",
+      "backend": [
+        { "url_pattern": "/amcs/{id}", "host": ["http://amc-service:8000"], "encoding": "no-op" }
+      ]
+    },
+
+    {
+      "endpoint": "/api/funds",
+      "method": "GET",
+      "output_encoding": "no-op",
+      "input_query_strings": ["amc_id", "category", "ids"],
+      "backend": [
+        { "url_pattern": "/funds", "host": ["http://fund-service:8000"], "encoding": "no-op" }
+      ]
+    },
+    {
+      "endpoint": "/api/funds/{id}",
+      "method": "GET",
+      "output_encoding": "no-op",
+      "backend": [
+        { "url_pattern": "/funds/{id}", "host": ["http://fund-service:8000"], "encoding": "no-op" }
+      ]
+    },
+
+    {
+      "_comment": "SEQUENTIAL aggregation: fund-service first, then amc-service using {resp0_amc_id} from response 0",
+      "endpoint": "/api/funds/{id}/full",
+      "method": "GET",
+      "output_encoding": "json",
+      "extra_config": {
+        "proxy": {
+          "sequential": true
+        }
+      },
+      "backend": [
+        {
+          "url_pattern": "/funds/{id}",
+          "host": ["http://fund-service:8000"],
+          "group": "fund"
+        },
+        {
+          "url_pattern": "/amcs/{resp0_fund.amc_id}",
+          "host": ["http://amc-service:8000"],
+          "group": "amc"
+        }
+      ]
+    },
+
+    {
+      "endpoint": "/api/watchlist",
+      "method": "GET",
+      "output_encoding": "no-op",
+      "input_headers": ["Authorization"],
+      "backend": [
+        { "url_pattern": "/watchlist", "host": ["http://watchlist-service:8000"], "encoding": "no-op" }
+      ]
+    },
+    {
+      "endpoint": "/api/watchlist/{fund_id}",
+      "method": "POST",
+      "output_encoding": "no-op",
+      "input_headers": ["Authorization", "Content-Type"],
+      "backend": [
+        { "url_pattern": "/watchlist/{fund_id}", "host": ["http://watchlist-service:8000"], "encoding": "no-op" }
+      ]
+    },
+    {
+      "endpoint": "/api/watchlist/{fund_id}",
+      "method": "DELETE",
+      "output_encoding": "no-op",
+      "input_headers": ["Authorization"],
+      "backend": [
+        { "url_pattern": "/watchlist/{fund_id}", "host": ["http://watchlist-service:8000"], "encoding": "no-op" }
+      ]
+    },
+
+    {
+      "endpoint": "/api/transactions",
+      "method": "GET",
+      "output_encoding": "no-op",
+      "input_headers": ["Authorization"],
+      "backend": [
+        { "url_pattern": "/transactions", "host": ["http://transaction-service:8000"], "encoding": "no-op" }
+      ]
+    },
+    {
+      "endpoint": "/api/transactions",
+      "method": "POST",
+      "output_encoding": "no-op",
+      "input_headers": ["Authorization", "Content-Type"],
+      "backend": [
+        { "url_pattern": "/transactions", "host": ["http://transaction-service:8000"], "encoding": "no-op" }
+      ]
+    },
+
+    {
+      "_comment": "PARALLEL aggregation: portfolio = transactions + funds (both fetched in parallel, merged into one JSON response)",
+      "endpoint": "/api/me/portfolio",
+      "method": "GET",
+      "output_encoding": "json",
+      "input_headers": ["Authorization"],
+      "backend": [
+        {
+          "url_pattern": "/transactions",
+          "host": ["http://transaction-service:8000"],
+          "is_collection": true,
+          "mapping": { "collection": "transactions" }
+        },
+        {
+          "url_pattern": "/funds",
+          "host": ["http://fund-service:8000"],
+          "is_collection": true,
+          "mapping": { "collection": "funds" }
+        }
+      ]
+    }
+  ]
+}

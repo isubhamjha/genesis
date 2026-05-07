@@ -1,0 +1,175 @@
+services:
+  mongodb:
+    image: mongo:7
+    container_name: genesis-mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+    expose: ["27017"]
+    volumes:
+      - mongo-data:/data/db
+      - ./infra/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
+    networks: [genesis]
+
+  mongo-express:
+    image: mongo-express:1
+    container_name: genesis-mongo-express
+    restart: unless-stopped
+    environment:
+      ME_CONFIG_MONGODB_ADMINUSERNAME: ${MONGO_ROOT_USER}
+      ME_CONFIG_MONGODB_ADMINPASSWORD: ${MONGO_ROOT_PASSWORD}
+      ME_CONFIG_MONGODB_URL: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/
+      ME_CONFIG_BASICAUTH: "false"
+    ports:
+      - "18081:8081"
+    depends_on: [mongodb]
+    networks: [genesis]
+
+  redis:
+    image: redis:7-alpine
+    container_name: genesis-redis
+    restart: unless-stopped
+    expose: ["6379"]
+    networks: [genesis]
+
+  kafka:
+    image: apache/kafka:3.7.0
+    container_name: genesis-kafka
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      CLUSTER_ID: 5L6g3nShT-eMCtK--X86sw
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+    expose: ["9092", "9093"]
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    networks: [genesis]
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: genesis-kafka-ui
+    restart: unless-stopped
+    environment:
+      KAFKA_CLUSTERS_0_NAME: genesis
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      DYNAMIC_CONFIG_ENABLED: "true"
+    ports:
+      - "18090:8080"
+    depends_on: [kafka]
+    networks: [genesis]
+
+  amc-service:
+    build: { context: ./services/amc-service }
+    container_name: genesis-amc
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV}
+      APP_DEBUG: ${APP_DEBUG}
+      APP_KEY: ${APP_KEY}
+      MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017
+      MONGO_DB: amc_db
+      KAFKA_BROKER: ${KAFKA_BROKER}
+    ports: ["18001:8000"]
+    depends_on: [mongodb, kafka]
+    networks: [genesis]
+
+  fund-service:
+    build: { context: ./services/fund-service }
+    container_name: genesis-fund
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV}
+      APP_DEBUG: ${APP_DEBUG}
+      APP_KEY: ${APP_KEY}
+      MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017
+      MONGO_DB: fund_db
+      KAFKA_BROKER: ${KAFKA_BROKER}
+    ports: ["18002:8000"]
+    depends_on: [mongodb, kafka]
+    networks: [genesis]
+
+  user-service:
+    build: { context: ./services/user-service }
+    container_name: genesis-user
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV}
+      APP_DEBUG: ${APP_DEBUG}
+      APP_KEY: ${APP_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017
+      MONGO_DB: user_db
+      KAFKA_BROKER: ${KAFKA_BROKER}
+    ports: ["18003:8000"]
+    depends_on: [mongodb, kafka]
+    networks: [genesis]
+
+  watchlist-service:
+    build: { context: ./services/watchlist-service }
+    container_name: genesis-watchlist
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV}
+      APP_DEBUG: ${APP_DEBUG}
+      APP_KEY: ${APP_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017
+      MONGO_DB: watchlist_db
+      KAFKA_BROKER: ${KAFKA_BROKER}
+    ports: ["18004:8000"]
+    depends_on: [mongodb, kafka]
+    networks: [genesis]
+
+  transaction-service:
+    build: { context: ./services/transaction-service }
+    container_name: genesis-transaction
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV}
+      APP_DEBUG: ${APP_DEBUG}
+      APP_KEY: ${APP_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017
+      MONGO_DB: txn_db
+      KAFKA_BROKER: ${KAFKA_BROKER}
+    ports: ["18005:8000"]
+    depends_on: [mongodb, kafka]
+    networks: [genesis]
+
+  krakend:
+    image: devopsfaith/krakend:2.7
+    container_name: genesis-krakend
+    restart: unless-stopped
+    command: ["run", "-c", "/etc/krakend/krakend.json"]
+    volumes:
+      - ./gateway/krakend.json:/etc/krakend/krakend.json:ro
+    ports: ["18080:8080"]
+    depends_on: [amc-service, fund-service, user-service, watchlist-service, transaction-service]
+    networks: [genesis]
+
+  frontend:
+    build: { context: ./frontend }
+    container_name: genesis-frontend
+    restart: unless-stopped
+    ports: ["13000:80"]
+    depends_on: [krakend]
+    networks: [genesis]
+
+volumes:
+  mongo-data:
+  kafka-data:
+
+networks:
+  genesis:
+    driver: bridge

@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Genesis — Fund Platform</title>
+  <script src="/app.js"></script>
+  <script defer src="/alpine.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; margin: 0; background: #f6f7f9; color: #1a1d21; }
+    header { background: #0d1117; color: #fff; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+    .badge { background: #2f81f7; color: #fff; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 500; margin-left: 8px; }
+    main { display: grid; grid-template-columns: 1fr 1.5fr 1fr; gap: 16px; padding: 16px; max-width: 1400px; margin: 0 auto; }
+    .panel { background: #fff; border-radius: 8px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+    .panel h2 { font-size: 13px; text-transform: uppercase; color: #57606a; letter-spacing: .5px; margin: 0 0 12px; }
+    .fund-row { padding: 10px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; }
+    .fund-row:hover { background: #f6f8fa; }
+    .fund-row.active { border-color: #2f81f7; background: #ddf4ff; }
+    .fund-row .fname { font-weight: 600; font-size: 14px; }
+    .fund-row .fmeta { font-size: 12px; color: #57606a; margin-top: 2px; }
+    .detail-amc { display: flex; align-items: center; gap: 12px; padding: 12px; background: #f6f8fa; border-radius: 6px; margin-bottom: 12px; }
+    .detail-amc img { width: 56px; height: 56px; border-radius: 6px; }
+    .stat { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #eaeef2; }
+    .stat:last-child { border: 0; }
+    .stat .k { color: #57606a; font-size: 13px; }
+    .stat .v { font-weight: 600; font-size: 13px; }
+    button { background: #2f81f7; color: #fff; border: 0; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 500; }
+    button:hover { background: #1f6feb; }
+    button.secondary { background: #eaeef2; color: #1a1d21; }
+    button.danger { background: #cf222e; }
+    input { width: 100%; padding: 8px 10px; border: 1px solid #d0d7de; border-radius: 6px; font-size: 13px; margin-bottom: 8px; }
+    .auth-box { max-width: 360px; margin: 80px auto; }
+    .empty { color: #8b949e; font-size: 13px; padding: 12px 0; }
+    .gateway-tag { display: inline-block; background: #fff8c5; color: #7d4e00; font-size: 10px; padding: 1px 5px; border-radius: 3px; margin-left: 6px; }
+    .err { color: #cf222e; font-size: 12px; margin-top: 4px; }
+  </style>
+</head>
+<body x-data="genesis()" x-init="init()">
+
+  <header>
+    <h1>Genesis <span class="badge" x-text="user ? 'logged in' : 'guest'"></span></h1>
+    <div>
+      <span x-show="user" x-text="user?.email" style="margin-right: 12px; font-size: 13px;"></span>
+      <button x-show="user" class="secondary" @click="logout()">Logout</button>
+    </div>
+  </header>
+
+  <!-- Auth -->
+  <div x-show="!user" class="auth-box panel">
+    <h2 x-text="authMode === 'login' ? 'Sign in' : 'Create account'"></h2>
+    <input x-show="authMode === 'register'" placeholder="Name" x-model="form.name">
+    <input placeholder="Email" type="email" x-model="form.email">
+    <input placeholder="Password" type="password" x-model="form.password">
+    <div style="display: flex; gap: 8px;">
+      <button @click="auth()" x-text="authMode === 'login' ? 'Login' : 'Register'"></button>
+      <button class="secondary" @click="authMode = authMode === 'login' ? 'register' : 'login'"
+              x-text="authMode === 'login' ? 'New here?' : 'Have an account?'"></button>
+    </div>
+    <div class="err" x-text="authError"></div>
+  </div>
+
+  <!-- App -->
+  <main x-show="user">
+
+    <div class="panel">
+      <h2>All Funds</h2>
+      <template x-for="f in funds" :key="f.id">
+        <div class="fund-row" :class="{ active: selected?.id === f.id }" @click="loadFundDetail(f.id)">
+          <div class="fname" x-text="f.name"></div>
+          <div class="fmeta">
+            <span x-text="f.category"></span> · NAV ₹<span x-text="f.nav"></span> · 1Y <span x-text="f.returns_1y + '%'"></span>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <div class="panel">
+      <h2>Fund Detail <span class="gateway-tag">KrakenD sequential aggregation: fund-service → amc-service</span></h2>
+      <template x-if="selected">
+        <div>
+          <div class="detail-amc" x-show="selected.amc">
+            <img :src="selected.amc?.logo" :alt="selected.amc?.name">
+            <div>
+              <div style="font-weight: 600;" x-text="selected.amc?.name"></div>
+              <div style="font-size: 12px; color: #57606a;">AMC (from amc-service)</div>
+            </div>
+          </div>
+          <div style="font-size: 18px; font-weight: 700; margin-bottom: 12px;" x-text="selected.fund?.name"></div>
+          <div class="stat"><span class="k">Category</span><span class="v" x-text="selected.fund?.category"></span></div>
+          <div class="stat"><span class="k">NAV</span><span class="v">₹<span x-text="selected.fund?.nav"></span></span></div>
+          <div class="stat"><span class="k">1Y Returns</span><span class="v" x-text="selected.fund?.returns_1y + '%'"></span></div>
+          <div style="margin-top: 16px; display: flex; gap: 8px;">
+            <button @click="addToWatchlist(selected.fund?.id)">+ Watchlist</button>
+            <button class="secondary" @click="invest(selected.fund?.id)">Invest ₹5,000</button>
+          </div>
+        </div>
+      </template>
+      <div x-show="!selected" class="empty">Select a fund from the left.</div>
+    </div>
+
+    <div class="panel">
+      <h2>My Watchlist <span class="gateway-tag">aggregated</span></h2>
+      <template x-for="f in watchlistFull" :key="f.id">
+        <div class="fund-row">
+          <div class="fname" x-text="f.name"></div>
+          <div class="fmeta">
+            <span x-text="f.category"></span> · NAV ₹<span x-text="f.nav"></span>
+            <button class="danger" style="float: right; padding: 2px 8px; font-size: 11px;"
+                    @click.stop="removeFromWatchlist(f.id)">Remove</button>
+          </div>
+        </div>
+      </template>
+      <div x-show="watchlistFull.length === 0" class="empty">No funds in watchlist yet.</div>
+
+      <h2 style="margin-top: 24px;">Recent Transactions</h2>
+      <template x-for="t in transactions" :key="t.id">
+        <div class="fund-row">
+          <div class="fname"><span x-text="t.type.toUpperCase()"></span> · ₹<span x-text="t.amount"></span></div>
+          <div class="fmeta">Fund <span x-text="t.fund_id"></span> · <span x-text="t.status"></span></div>
+        </div>
+      </template>
+      <div x-show="transactions.length === 0" class="empty">No transactions yet.</div>
+    </div>
+
+  </main>
+
+</body>
+</html>
